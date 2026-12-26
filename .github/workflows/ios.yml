@@ -72,8 +72,22 @@ jobs:
       # xcodebuild 会导出 SDKROOT，默认的 cc 通常就能链 iOS。这里显式指向 Xcode 自带的
       # clang，避免 runner 上 xcode-select 状态影响解析。若链接阶段仍报 SDK 相关错误，
       # 改为在 phira-main/build.rs 里追加 -isysroot $(xcrun --sdk iphoneos --show-sdk-path)。
-      - name: Point cargo at Xcode's iOS linker
-        run: echo "CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=$(xcrun --sdk iphoneos --find clang)" >> "$GITHUB_ENV"
+      - name: Separate macOS host and iOS target compilers
+        run: |
+          set -euo pipefail
+          MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          # Xcode exports the iPhone SDKROOT to Cargo, including native build dependencies.
+          # Give host C/C++ compilation an explicit macOS SDK; keep the iOS target unchanged.
+          {
+            echo "HOST_CFLAGS=-isysroot $MACOS_SDK"
+            echo "HOST_CXXFLAGS=-isysroot $MACOS_SDK"
+            echo "CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=$(xcrun --sdk iphoneos --find clang)"
+          } >> "$GITHUB_ENV"
+          # Confirm host headers resolve even with Xcode's iPhone SDKROOT in the environment.
+          printf '#include <stdint.h>\nint main(void) { return 0; }\n' | \
+            SDKROOT="$IOS_SDK" "$(xcrun --sdk macosx --find clang)" \
+            -isysroot "$MACOS_SDK" -x c -fsyntax-only -
 
       # 不签名：产物给使用者自行用 AltStore / Sideloadly 等重新签名。
       # 出包不依赖 xcode/LocalSigning.xcconfig（它被 .gitignore 排除，CI 里不存在）。
