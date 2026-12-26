@@ -1,19 +1,35 @@
 name: Build iOS IPA
 
-# 可单独手动构建，也可由 Release 工作流调用；日常 push 不触发。
+# 可手动构建或由 Release 工作流调用；仅工作流自身变更时自动验证。
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS build runner (the IPA always targets ARM64 iOS)
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+        default: macos-15-intel
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ios.yml']
   workflow_call:
     inputs:
       source-ref:
         description: Commit to build; empty uses the triggering ref
         type: string
         default: ''
+      runner:
+        description: macOS build runner
+        type: string
+        default: macos-15-intel
 
 jobs:
   ipa:
     name: Unsigned IPA
-    runs-on: macos-15
+    # Use the Intel pool by default when hosted ARM64 capacity is limited.
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -50,8 +66,8 @@ jobs:
             ~/.cargo/git
             target/xcode
             prpr-avc/static-lib
-          key: ios-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'prpr-avc/ffmpeg-version') }}
-          restore-keys: ios-${{ runner.os }}-
+          key: ios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'prpr-avc/ffmpeg-version') }}
+          restore-keys: ios-${{ runner.os }}-${{ runner.arch }}-
 
       # xcodebuild 会导出 SDKROOT，默认的 cc 通常就能链 iOS。这里显式指向 Xcode 自带的
       # clang，避免 runner 上 xcode-select 状态影响解析。若链接阶段仍报 SDK 相关错误，
